@@ -1328,7 +1328,7 @@
                 const adm  = v => (String(v == null ? '' : v).match(/^\s*(\d+)/) || [])[1] || '';
                 const labN = v => { const s = String(v == null ? '' : v).trim(); const f = (db?.labs || []).find(l => l.ID === s || l.Name === s); return (f ? f.Name : s).toLowerCase(); };
                 const e = low(app.Email), m = mat(app.StudentID), n = key(app.Name), ad = adm(app.ADMS_ID), here = labN(app.LabName);
-                let revokedHere = null; const possible = [];
+                let revokedHere = null; const possible = [], ended = [];
                 (db?.lab_users || []).forEach(u => {
                     const strong = (e && low(u.Email) === e) || (m && mat(u.MatriceNo) === m) || (ad && adm(u.ADMS_ID) === ad);
                     const sameName = n && key(u.Name) === n;
@@ -1336,9 +1336,12 @@
                         const t = new Date(u.RevokedAt || u.AddedAt).getTime() || 0;
                         if (!revokedHere || t > revokedHere.t) revokedHere = { u, t };
                     }
-                    if (!strong && sameName && possible.length < 3) possible.push(u);
+                    if (!strong && sameName) {
+                        if (/^(revoked|not active)$/i.test(low(u.Status))) { if (ended.length < 3) ended.push(u); }
+                        else if (possible.length < 3) possible.push(u);
+                    }
                 });
-                return (revokedHere || possible.length) ? { revokedHere: revokedHere && revokedHere.u, possible } : null;
+                return (revokedHere || possible.length || ended.length) ? { revokedHere: revokedHere && revokedHere.u, possible, ended } : null;
             }, [app.ID, app.Status, app.Email, app.StudentID, app.Name, app.ADMS_ID, app.LabName, db?.lab_users, db?.labs]);
             const _fd = (iso) => { const d = new Date(iso); return isNaN(d.getTime()) ? 'date not recorded' : `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}`; };
 
@@ -1405,17 +1408,27 @@
                             <div className="mb-4 space-y-2">
                                 {personFlags.revokedHere && (
                                     <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] leading-snug text-rose-700">
-                                        <b>Previously revoked from this lab</b> — access ended {_fd(personFlags.revokedHere.RevokedAt)}
-                                        {String(personFlags.revokedHere.RevokeReason || '').trim() ? <> · {String(personFlags.revokedHere.RevokeReason).trim()}</> : null}
-                                        {String(personFlags.revokedHere.RevokedBy || '').trim() ? <> (by {String(personFlags.revokedHere.RevokedBy).trim()})</> : null}. Please decide with this in mind.
+                                        <b>Information — this person's earlier access to this lab was revoked</b> on {_fd(personFlags.revokedHere.RevokedAt)}
+                                        {String(personFlags.revokedHere.RevokeReason || '').trim() ? <> ({String(personFlags.revokedHere.RevokeReason).trim()})</> : null}.
+                                        The old access is already closed — <b>nothing to do about it</b>. Approve or reject this application on its own merits, knowing the history.
+                                    </div>
+                                )}
+                                {personFlags.ended.length > 0 && (
+                                    <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] leading-snug text-slate-600">
+                                        <b>Information — earlier access found under the same name (different email / ID). It has already ended.</b>
+                                        {personFlags.ended.map((u, i) => (
+                                            <div key={i} className="font-mono text-[10px] mt-0.5">{u.Lab} · {String(u.ADMS_ID || '').trim() ? 'ADMS ' + String(u.ADMS_ID).trim() + ' · ' : ''}{u.Status}{u.RevokedAt ? ' ' + _fd(u.RevokedAt) : ''}</div>
+                                        ))}
+                                        <div className="mt-1"><b>Nothing to do about the old access.</b> Approve or reject this application on its own merits.</div>
                                     </div>
                                 )}
                                 {personFlags.possible.length > 0 && (
                                     <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-snug text-amber-800">
-                                        <b>Possible same person</b> — the same name is already registered under a different email / ID. Not matched automatically:
+                                        <b>Please check before approving — the same name currently has ACTIVE access under a different email / ID:</b>
                                         {personFlags.possible.map((u, i) => (
-                                            <div key={i} className="font-mono text-[10px] mt-0.5">{u.Email || 'no email'} · {String(u.MatriceNo || '—').replace(/^'+/, '')}{String(u.ADMS_ID || '').trim() ? ' · ADMS ' + String(u.ADMS_ID).trim() : ''} · {u.Status || 'Active'}</div>
+                                            <div key={i} className="font-mono text-[10px] mt-0.5">{u.Lab} · {u.Email || 'no email'}{String(u.ADMS_ID || '').trim() ? ' · ADMS ' + String(u.ADMS_ID).trim() : ''} · {u.Status || 'Active'}</div>
                                         ))}
+                                        <div className="mt-1">If this is the <b>same person</b>, ask them to use their existing details to avoid a duplicate. If it is a <b>different person</b> with the same name, approve as normal.</div>
                                     </div>
                                 )}
                             </div>
