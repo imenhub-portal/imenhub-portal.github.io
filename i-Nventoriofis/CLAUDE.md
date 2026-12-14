@@ -749,7 +749,7 @@ There is no local Apps Script emulator, so verification uses three techniques.
 node tests/test_backend.js
 ```
 
-**376 assertions.** Loads `Code.gs` into a `vm` context with hand-written mocks for
+**424 assertions.** Loads `Code.gs` into a `vm` context with hand-written mocks for
 `SpreadsheetApp`, `LockService`, `PropertiesService`, `CacheService`, `MailApp`,
 `UrlFetchApp` and `ScriptApp`, backed by an in-memory spreadsheet, then drives the **real**
 service functions. It covers asset-tag generation, stock round-trips, `SCOPES` boundaries

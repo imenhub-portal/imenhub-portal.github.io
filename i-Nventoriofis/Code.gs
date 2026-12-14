@@ -413,6 +413,7 @@ function _validate_(schema, payload) {
     if (rule.type === 'number') {
       var n = Number(v);
       if (isNaN(n)) { errs.push(label + ' mesti nombor.'); return; }
+      if (rule.int && Math.floor(n) !== n) { errs.push(label + ' mesti nombor bulat.'); return; }
       if (rule.min !== undefined && n < rule.min) errs.push(label + ' mesti sekurang-kurangnya ' + rule.min + '.');
       if (rule.max !== undefined && n > rule.max) errs.push(label + ' tidak boleh melebihi ' + rule.max + '.');
       v = n;
@@ -851,7 +852,10 @@ function svcSubmitRequest(p) {
 
   rawLines.forEach(function (raw) {
     var itemId = Number(raw && raw.item_id);
-    var qty    = Math.max(1, Number((raw && raw.quantity) || 1));
+    var qty    = Number((raw && raw.quantity) || 1);
+    if (!isFinite(qty) || Math.floor(qty) !== qty || qty < 1) {
+      throw new Error('Kuantiti mesti nombor bulat sekurang-kurangnya 1.');
+    }
 
     var item = _findById_(items, itemId);
     if (!item) throw new Error('Barang tidak dijumpai (#' + itemId + ').');
@@ -1174,8 +1178,8 @@ const ITEM_SCHEMA = {
   location_id:          { required: true,  type: 'number', label: 'Lokasi' },
   item_type:            { required: true,  in: ITEM_TYPES, label: 'Jenis item' },
   serial_number:        { max: 80,  label: 'Nombor siri' },
-  quantity_total:       { type: 'number', min: 0, def: 1, label: 'Kuantiti' },
-  min_stock_alert:      { type: 'number', min: 0, def: 0, label: 'Amaran stok minimum' },
+  quantity_total:       { type: 'number', int: true, min: 0, def: 1, label: 'Kuantiti' },
+  min_stock_alert:      { type: 'number', int: true, min: 0, def: 0, label: 'Amaran stok minimum' },
   date_acquired:        { required: true, type: 'date', label: 'Tarikh perolehan' },
   date_next_inspection: { type: 'date', label: 'Tarikh pemeriksaan seterusnya' },
   date_last_maintained: { type: 'date', label: 'Tarikh penyelenggaraan terakhir' },
@@ -1325,7 +1329,7 @@ function svcDeleteItem(p) {
 function svcStockChange(p, action) {
   const v = _validate_({
     id:            { required: true, type: 'number', label: 'Item' },
-    quantity:      { required: true, type: 'number', min: 1, label: 'Kuantiti' },
+    quantity:      { required: true, type: 'number', int: true, min: 1, label: 'Kuantiti' },
     custodian_id:  { type: 'number', label: 'Penerima' },
     // Topup only. Stock often arrives days before anyone records it, so the
     // received date is captured rather than assumed to be today.
@@ -1408,7 +1412,7 @@ function svcCheckOut(p) {
     recipient_email:      { type: 'email', max: 120, label: 'Emel penerima' },
     recipient_department: { max: 80, label: 'Jabatan' },
     expected_return_date: { required: true, type: 'date', label: 'Tarikh jangka pulang' },
-    quantity:             { type: 'number', min: 1, def: 1, label: 'Kuantiti' },
+    quantity:             { type: 'number', int: true, min: 1, def: 1, label: 'Kuantiti' },
     reason_notes:         { max: 500, label: 'Catatan' }
   }, p);
 
@@ -1589,7 +1593,7 @@ function svcDecommission(p) {
 function svcAuditAdjust(p) {
   const v = _validate_({
     id:            { required: true, type: 'number', label: 'Item' },
-    counted:       { required: true, type: 'number', min: 0, label: 'Kuantiti dikira' },
+    counted:       { required: true, type: 'number', int: true, min: 0, label: 'Kuantiti dikira' },
     date_audited:  { type: 'date', label: 'Tarikh audit' },
     reason_notes:  { max: 500, label: 'Catatan' }
   }, p);
@@ -2190,7 +2194,9 @@ function startReturnUpload(token, fileName, mimeType, origin) {
 function svcSubmitReturnProof(p) {
   const item = _itemByReturnToken_(p && p.token);
   const url = String((p && p.photo_url) || '').trim();
-  if (!/^https:\/\//.test(url)) throw new Error('Foto tidak sah.');
+  // Only the link shape this app itself produces after a Drive upload. Any
+  // other https URL would end up in an email the officer clicks.
+  if (!/^https:\/\/drive\.google\.com\/file\/d\/[A-Za-z0-9_-]+\/view$/.test(url)) throw new Error('Foto tidak sah.');
 
   const now = new Date();
   _update_('Items', item._row, {

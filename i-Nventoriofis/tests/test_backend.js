@@ -1176,6 +1176,8 @@ section('18. Return proof — the token is a capability, not a password');
   // A junk URL is refused rather than stored.
   throws('a non-https photo url is refused',
     () => S.svcSubmitReturnProof({ token: token, photo_url: 'javascript:alert(1)' }), /tidak sah/);
+  throws('return proof refuses a non-Drive https link',
+    () => S.svcSubmitReturnProof({ token: token, photo_url: 'https://evil.example/x.jpg' }), /tidak sah/);
 
   // ── Check-in banks both photos and kills the token ──
   const ci = S._txn_(() => S.svcCheckIn({
@@ -1731,6 +1733,16 @@ section('26. The initial payload is lean and Date-free; full detail is on demand
   // getItem and export are routed through the real entry point.
   const viaApi = JSON.parse(S.doPost({ postData: { contents: JSON.stringify(
     { fn: 'getItem', args: [pen, 'rahsia'] }) } }).getContent());
+  // Audit hardening: whole-number quantities, and return proof is Drive-only.
+  const frac = S._txn_(() => S.svcStockChange({ id: pen, quantity: 1.5, reason_notes: 'x' }, 'stock_add'));
+  ok('a fractional stock quantity is refused', !frac.success && /bulat/.test(frac.error), JSON.stringify(frac));
+  throws('a non-numeric request quantity is refused', () => S.svcSubmitRequest({
+    requester_name: 'A', requester_email: 'a@b.co', purpose: 'p',
+    lines: [{ item_id: pen, quantity: 'abc' }] }), /bulat/);
+  throws('a fractional request quantity is refused', () => S.svcSubmitRequest({
+    requester_name: 'A', requester_email: 'a@b.co', purpose: 'p',
+    lines: [{ item_id: pen, quantity: 2.5 }] }), /bulat/);
+
   eq('getItem is routed in doPost', viaApi.ok, true);
   eq('and returns the item', Number(viaApi.result.id), Number(pen));
 }
