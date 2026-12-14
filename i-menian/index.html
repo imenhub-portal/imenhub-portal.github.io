@@ -35,7 +35,7 @@
                        'getPhotosBatch','lookupReturningApplicant','precheckApplicant','verifyAdminPin',
                        'verifyStaffAccess','verifyEmailToken','submitFullApplication','submitAssessmentResults',
                        'updateApplicationStatus','saveAdmsId','assignRoleToLab','initiateAccessVerification',
-                       'syncStaffData','syncLabData'];
+                       'staffRevokeUser','staffReinstateUser','syncStaffData','syncLabData'];
 
         function makeRunner() {
             var onOk  = function () {};
@@ -1317,6 +1317,31 @@
                                : app.Status === 'pending_hol' ? (hol?.Name || null)
                                : null;
 
+            // ── History flags for the reviewer (only while the application is still open) ──
+            //  • "Previously revoked from this lab" — same person (email / real matric / ADMS number) had access here that ended
+            //  • "Possible same person" — same NAME as an existing user but a different email / matric / ADMS (judge it yourself)
+            const personFlags = useMemo(() => {
+                if (!['pending_pic','pending_hol','pending_assessment','pending_access'].includes(app.Status)) return null;
+                const low  = v => String(v == null ? '' : v).trim().toLowerCase();
+                const key  = v => low(v).replace(/[^a-z]/g, '');
+                const mat  = v => { const m = low(v).replace(/^'+/, '').replace(/\.0+$/, ''); return (m.length >= 4 && /[a-z0-9]/.test(m) && !['n/a','na','nil','none','tba','tbc','tiada','null','undefined','test','xxxx','0000'].includes(m)) ? m : ''; };
+                const adm  = v => (String(v == null ? '' : v).match(/^\s*(\d+)/) || [])[1] || '';
+                const labN = v => { const s = String(v == null ? '' : v).trim(); const f = (db?.labs || []).find(l => l.ID === s || l.Name === s); return (f ? f.Name : s).toLowerCase(); };
+                const e = low(app.Email), m = mat(app.StudentID), n = key(app.Name), ad = adm(app.ADMS_ID), here = labN(app.LabName);
+                let revokedHere = null; const possible = [];
+                (db?.lab_users || []).forEach(u => {
+                    const strong = (e && low(u.Email) === e) || (m && mat(u.MatriceNo) === m) || (ad && adm(u.ADMS_ID) === ad);
+                    const sameName = n && key(u.Name) === n;
+                    if (strong && /^(revoked|not active)$/i.test(low(u.Status)) && labN(u.Lab) === here) {
+                        const t = new Date(u.RevokedAt || u.AddedAt).getTime() || 0;
+                        if (!revokedHere || t > revokedHere.t) revokedHere = { u, t };
+                    }
+                    if (!strong && sameName && possible.length < 3) possible.push(u);
+                });
+                return (revokedHere || possible.length) ? { revokedHere: revokedHere && revokedHere.u, possible } : null;
+            }, [app.ID, app.Status, app.Email, app.StudentID, app.Name, app.ADMS_ID, app.LabName, db?.lab_users, db?.labs]);
+            const _fd = (iso) => { const d = new Date(iso); return isNaN(d.getTime()) ? 'date not recorded' : `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}`; };
+
             // ── ADMS ID save handler ───────────────────────────────────────────
             const handleSaveAdms = () => {
                 if (!admsValue.trim()) return;
@@ -1375,6 +1400,26 @@
                                 )}
                             </div>
                         </div>
+
+                        {personFlags && (
+                            <div className="mb-4 space-y-2">
+                                {personFlags.revokedHere && (
+                                    <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] leading-snug text-rose-700">
+                                        <b>Previously revoked from this lab</b> — access ended {_fd(personFlags.revokedHere.RevokedAt)}
+                                        {String(personFlags.revokedHere.RevokeReason || '').trim() ? <> · {String(personFlags.revokedHere.RevokeReason).trim()}</> : null}
+                                        {String(personFlags.revokedHere.RevokedBy || '').trim() ? <> (by {String(personFlags.revokedHere.RevokedBy).trim()})</> : null}. Please decide with this in mind.
+                                    </div>
+                                )}
+                                {personFlags.possible.length > 0 && (
+                                    <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-snug text-amber-800">
+                                        <b>Possible same person</b> — the same name is already registered under a different email / ID. Not matched automatically:
+                                        {personFlags.possible.map((u, i) => (
+                                            <div key={i} className="font-mono text-[10px] mt-0.5">{u.Email || 'no email'} · {String(u.MatriceNo || '—').replace(/^'+/, '')}{String(u.ADMS_ID || '').trim() ? ' · ADMS ' + String(u.ADMS_ID).trim() : ''} · {u.Status || 'Active'}</div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        )}
 
                         {/* ── Detail grid ── */}
                         <div className="grid grid-cols-2 gap-y-4 gap-x-6 mb-5 border-b border-gray-50 pb-5">
@@ -2295,6 +2340,30 @@
             const [view, setView]     = useState('active');   // 'active' registry | 'past' users (revoked / not active)
             const [openId, setOpenId] = useState(null);       // past user whose record (log) is expanded
             const [sort, setSort]     = useState({ key: null, dir: 'asc' });   // click a column header: asc → desc → original order
+            // "Revoke now" (PIC / admin) and "Reinstate" (admin) — both ask for a reason first
+            const [actionModal, setActionModal] = useState({ show: false, kind: null, user: null });
+            const [actionReason, setActionReason] = useState("");
+            const openAction = (kind, user) => { setActionReason(""); setActionModal({ show: true, kind, user }); };
+            const closeAction = () => setActionModal({ show: false, kind: null, user: null });
+            const executeAction = () => {
+                const { kind, user } = actionModal;
+                const reason = actionReason.trim();
+                if (!user || reason.length < 3) return;
+                closeAction();
+                setActionLoading(user.ID);
+                const fn = kind === 'revoke' ? 'staffRevokeUser' : 'staffReinstateUser';
+                google.script.run
+                    .withSuccessHandler(res => {
+                        showToast((res && res.message) || (kind === 'revoke' ? "Access revoked" : "Access reinstated"), "success");
+                        setActionLoading(null);
+                        if (refreshData) refreshData();
+                    })
+                    .withFailureHandler(err => {
+                        showToast("Error: " + (err && err.message ? err.message : err), "error");
+                        setActionLoading(null);
+                    })
+                    [fn](user.ID, reason, AUTH_TOKEN);
+            };
             const toggleSort = (k) => setSort(s => s.key !== k ? { key: k, dir: 'asc' } : (s.dir === 'asc' ? { key: k, dir: 'desc' } : { key: null, dir: 'asc' }));
 
             const executeVerifyAccess = () => {
@@ -2494,6 +2563,24 @@
                         onConfirm={executeVerifyAccess}
                         onCancel={() => setVerifyModal({ show: false, userId: null })}
                     />
+                    {actionModal.show && actionModal.user && (
+                        <div className="fixed inset-0 z-[200] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,.4)' }} onClick={closeAction}>
+                            <div className="bg-white rounded-2xl shadow-xl p-6 w-full max-w-md text-left" onClick={e => e.stopPropagation()}>
+                                <h3 className="text-base font-bold text-gray-900">{actionModal.kind === 'revoke' ? 'Revoke access now' : 'Reinstate access'}</h3>
+                                <p className="text-sm text-gray-600 mt-2 leading-relaxed">
+                                    {actionModal.kind === 'revoke'
+                                        ? <>End <b>{actionModal.user.Name}</b>'s access to <b>{resolveLabName(actionModal.user.Lab)}</b> immediately. Only this lab is affected. The person and En. Hazde are emailed, and En. Hazde removes the door permission. They can only return by a new application.</>
+                                        : <>Reverse the revocation of <b>{actionModal.user.Name}</b> for <b>{resolveLabName(actionModal.user.Lab)}</b>. En. Hazde is emailed to restore the door permission. Use this only to correct a mistake.</>}
+                                </p>
+                                <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-400 mt-4 mb-1">Reason (kept in the record)</label>
+                                <textarea autoFocus rows="3" className="ios-input w-full" value={actionReason} onChange={e => setActionReason(e.target.value)} placeholder={actionModal.kind === 'revoke' ? 'e.g. Project ended / left the lab / safety breach' : 'e.g. Revoked by mistake'} />
+                                <div className="flex justify-end gap-2 mt-4">
+                                    <button onClick={closeAction} className="px-4 py-2 rounded-lg border text-xs font-bold text-gray-500 hover:bg-gray-50">Cancel</button>
+                                    <button onClick={executeAction} disabled={actionReason.trim().length < 3} className={`px-4 py-2 rounded-lg text-xs font-bold text-white disabled:opacity-40 ${actionModal.kind === 'revoke' ? 'bg-rose-600 hover:bg-rose-700' : 'bg-[#007aff] hover:bg-blue-600'}`}>{actionModal.kind === 'revoke' ? 'Revoke access' : 'Reinstate'}</button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
                     <div className="ios-card bg-white border overflow-hidden text-left relative">
                         <div className="p-8 border-b flex flex-col md:flex-row justify-between items-center bg-gray-50 gap-4">
                         <div className="flex flex-col md:flex-row items-center md:items-end gap-4 text-left">
@@ -2570,7 +2657,13 @@
                                                     {safeStr(u.RevokedBy).trim() && <p className="text-[10px] text-gray-400 mt-0.5">by {safeStr(u.RevokedBy).trim()}</p>}
                                                 </td>
                                                 <td className="px-6 py-4">
-                                                    <button onClick={() => setOpenId(open ? null : u.ID)} className="px-2.5 py-1 bg-white border border-gray-200 hover:bg-gray-50 text-gray-600 rounded text-[9px] font-bold uppercase tracking-wider whitespace-nowrap shadow-sm">{open ? 'Hide log' : 'View log'}</button>
+                                                    <div className="flex flex-col items-start gap-1.5">
+                                                        <button onClick={() => setOpenId(open ? null : u.ID)} className="px-2.5 py-1 bg-white border border-gray-200 hover:bg-gray-50 text-gray-600 rounded text-[9px] font-bold uppercase tracking-wider whitespace-nowrap shadow-sm">{open ? 'Hide log' : 'View log'}</button>
+                                                        {userRole === 'admin' && safeStr(u.Status).trim() === 'Revoked' && (
+                                                            <button onClick={() => openAction('reinstate', u)} disabled={actionLoading === u.ID} className="px-2.5 py-1 bg-white border border-blue-200 hover:bg-blue-50 text-[#007aff] rounded text-[9px] font-bold uppercase tracking-wider whitespace-nowrap shadow-sm disabled:opacity-50">{actionLoading === u.ID ? 'Working...' : 'Reinstate'}</button>
+                                                        )}
+                                                    </div>
+                                                    {safeStr(u.ReinstatedAt).trim() && <p className="text-[9px] text-gray-400 mt-1">Reinstated {fmtDate(u.ReinstatedAt)}</p>}
                                                 </td>
                                             </tr>
                                             {open && (
@@ -2705,6 +2798,9 @@
                                                             : <button onClick={() => setVerifyModal({ show: true, userId: u.ID })} disabled={actionLoading === u.ID} className="px-2 py-1 bg-white border border-rose-200 hover:bg-rose-50 text-rose-500 rounded text-[9px] font-bold uppercase tracking-wider transition-colors disabled:opacity-50 whitespace-nowrap flex items-center gap-1 shadow-sm">
                                                                 {actionLoading === u.ID ? 'Sending...' : 'Click to review access'}
                                                               </button>
+                                                    )}
+                                                    {(userRole === 'pic' || userRole === 'admin') && (!u.Status || u.Status === 'Active' || u.Status === 'pending_verification') && !isProtectedUser(u.Name) && (
+                                                        <button onClick={() => openAction('revoke', u)} disabled={actionLoading === u.ID} className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded text-[9px] font-bold uppercase tracking-wider transition-colors disabled:opacity-50 whitespace-nowrap shadow-sm">Revoke now</button>
                                                     )}
                                                 </div>
                                             </td>
