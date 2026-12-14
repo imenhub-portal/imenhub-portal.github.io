@@ -2294,6 +2294,8 @@
             const [verifyModal, setVerifyModal] = useState({ show: false, userId: null });
             const [view, setView]     = useState('active');   // 'active' registry | 'past' users (revoked / not active)
             const [openId, setOpenId] = useState(null);       // past user whose record (log) is expanded
+            const [sort, setSort]     = useState({ key: null, dir: 'asc' });   // click a column header: asc → desc → original order
+            const toggleSort = (k) => setSort(s => s.key !== k ? { key: k, dir: 'asc' } : (s.dir === 'asc' ? { key: k, dir: 'desc' } : { key: null, dir: 'asc' }));
 
             const executeVerifyAccess = () => {
                 const userId = verifyModal.userId;
@@ -2407,7 +2409,7 @@
             const activeCount = (db.lab_users || []).filter(u => labOk(u) && !isPast(u)).length;
             const pastCount   = (db.lab_users || []).filter(u => labOk(u) &&  isPast(u)).length;
 
-            const filteredUsers = (db.lab_users || []).filter(u => {
+            const filteredRaw = (db.lab_users || []).filter(u => {
                 const term = search.toLowerCase().trim();
                 const labNameRaw = resolveLabName(u.Lab);
                 const labName = String(labNameRaw).toLowerCase().trim();
@@ -2430,6 +2432,59 @@
                 );
             });
 
+            // ── Column sorting (empty values always sort last, whatever the direction) ──
+            const sortVal = (u, k) => {
+                switch (k) {
+                    case 'name':       return safeStr(u.Name).trim().toLowerCase() || null;
+                    case 'matric':     { const m = fmtMatric(u.MatriceNo); return m === '—' ? null : m.toLowerCase(); }
+                    case 'adms':       { const n = parseInt((safeStr(u.ADMS_ID).match(/^\s*(\d+)/) || [])[1], 10); return Number.isNaN(n) ? null : n; }
+                    case 'contact':    return safeStr(u.Email).trim().toLowerCase() || null;
+                    case 'lab':        return safeStr(resolveLabName(u.Lab)).trim().toLowerCase() || null;
+                    case 'category':   return safeStr(u.Category).trim().toLowerCase() || null;
+                    case 'registered': { const t = new Date(u.AddedAt).getTime();   return isNaN(t) ? null : t; }
+                    case 'ended':      { const t = new Date(u.RevokedAt).getTime(); return isNaN(t) ? null : t; }
+                    case 'end':        { const e = endInfo(u); return e.kind === 'date' ? e.date.getTime() : (e.kind === 'ongoing' ? 8.64e15 : null); }
+                    case 'status':     return safeStr(u.Status || 'Active').trim().toLowerCase();
+                    case 'reason':     return safeStr(u.RevokeReason).trim().toLowerCase() || null;
+                    default:           return null;
+                }
+            };
+            const filteredUsers = (() => {
+                if (!sort.key) return filteredRaw;
+                const dir = sort.dir === 'desc' ? -1 : 1;
+                const keyed = filteredRaw.map((u, i) => ({ u, i, v: sortVal(u, sort.key) }));
+                keyed.sort((a, b) => {
+                    const am = a.v === null || a.v === undefined || a.v === '', bm = b.v === null || b.v === undefined || b.v === '';
+                    if (am && bm) return a.i - b.i;
+                    if (am) return 1;
+                    if (bm) return -1;
+                    const c = (typeof a.v === 'number' && typeof b.v === 'number') ? a.v - b.v
+                            : String(a.v).localeCompare(String(b.v), undefined, { numeric: true, sensitivity: 'base' });
+                    return c === 0 ? a.i - b.i : c * dir;
+                });
+                return keyed.map(x => x.u);
+            })();
+            const sortMark = (k) => sort.key === k
+                ? <span className="text-[#007aff]">{sort.dir === 'asc' ? '▲' : '▼'}</span>
+                : <span className="text-gray-300">⇅</span>;
+            // sortable header cell
+            const sortTh = (label, k, cls) => (
+                <th className={`${cls} cursor-pointer select-none hover:text-gray-600`} onClick={() => toggleSort(k)} title="Click to sort"
+                    aria-sort={sort.key === k ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                    <span className="inline-flex items-center gap-1">{label} {sortMark(k)}</span>
+                </th>
+            );
+            // "Matric / ADMS ID" has two sortable parts
+            const matricAdmsTh = (
+                <th className="px-6 py-5 text-left select-none">
+                    <span className="inline-flex items-center gap-1">
+                        <span className="cursor-pointer hover:text-gray-600" onClick={() => toggleSort('matric')} title="Sort by matric">Matric {sortMark('matric')}</span>
+                        <span>/</span>
+                        <span className="cursor-pointer hover:text-gray-600" onClick={() => toggleSort('adms')} title="Sort by ADMS ID">ADMS ID {sortMark('adms')}</span>
+                    </span>
+                </th>
+            );
+
             return (
                 <React.Fragment>
                     <ConfirmModal
@@ -2444,8 +2499,8 @@
                         <div className="flex flex-col md:flex-row items-center md:items-end gap-4 text-left">
                             <div>
                                 <div className="flex bg-gray-200/60 p-1 rounded-xl text-[10px] font-bold uppercase tracking-wider w-fit">
-                                    <button onClick={() => { setView('active'); setOpenId(null); }} className={`px-4 py-2 rounded-lg transition-all ${view === 'active' ? 'bg-white shadow text-gray-900' : 'text-gray-500'}`}>Active Registry · {activeCount}</button>
-                                    <button onClick={() => { setView('past'); setOpenId(null); }} className={`px-4 py-2 rounded-lg transition-all ${view === 'past' ? 'bg-white shadow text-gray-900' : 'text-gray-500'}`}>Past Users · {pastCount}</button>
+                                    <button onClick={() => { setView('active'); setOpenId(null); setSort({ key: null, dir: 'asc' }); }} className={`px-4 py-2 rounded-lg transition-all ${view === 'active' ? 'bg-white shadow text-gray-900' : 'text-gray-500'}`}>Active Registry · {activeCount}</button>
+                                    <button onClick={() => { setView('past'); setOpenId(null); setSort({ key: null, dir: 'asc' }); }} className={`px-4 py-2 rounded-lg transition-all ${view === 'past' ? 'bg-white shadow text-gray-900' : 'text-gray-500'}`}>Past Users · {pastCount}</button>
                                 </div>
                                 <div className="mt-2 bg-white px-6 py-2 rounded-full border text-[10px] font-bold tracking-widest uppercase inline-block">{filteredUsers.length} Records</div>
                             </div>
@@ -2476,12 +2531,12 @@
                             <thead className="bg-gray-50 text-[9px] text-gray-400 font-bold uppercase border-b tracking-wider">
                                 <tr>
                                     <th className="px-5 py-5 text-center w-10">No.</th>
-                                    <th className="px-6 py-5 text-left">Applicant</th>
-                                    <th className="px-6 py-5 text-left">Matric / ADMS ID</th>
-                                    <th className="px-6 py-5 text-left">Lab</th>
-                                    <th className="px-6 py-5 text-left">Registered</th>
-                                    <th className="px-6 py-5 text-left">Access Ended</th>
-                                    <th className="px-6 py-5 text-left">Reason</th>
+                                    {sortTh('Applicant', 'name', 'px-6 py-5 text-left')}
+                                    {matricAdmsTh}
+                                    {sortTh('Lab', 'lab', 'px-6 py-5 text-left')}
+                                    {sortTh('Registered', 'registered', 'px-6 py-5 text-left')}
+                                    {sortTh('Access Ended', 'ended', 'px-6 py-5 text-left')}
+                                    {sortTh('Reason', 'reason', 'px-6 py-5 text-left')}
                                     <th className="px-6 py-5 text-left">Record</th>
                                 </tr>
                             </thead>
@@ -2548,14 +2603,14 @@
                             <thead className="bg-gray-50 text-[9px] text-gray-400 font-bold uppercase border-b tracking-wider">
                                 <tr>
                                     <th className="px-5 py-5 text-center w-10">No.</th>
-                                    <th className="px-6 py-5 text-left">Applicant</th>
-                                    <th className="px-6 py-5 text-left">Matric / ADMS ID</th>
-                                    <th className="px-4 py-5 text-left">Contact</th>
-                                    <th className="px-6 py-5 text-left">Lab</th>
-                                    <th className="px-6 py-5 text-left">Category</th>
-                                    <th className="px-6 py-5 text-left">Date Registered</th>
-                                    <th className="px-6 py-5 text-left">Expected End</th>
-                                    <th className="px-6 py-5 text-left">Status / Action</th>
+                                    {sortTh('Applicant', 'name', 'px-6 py-5 text-left')}
+                                    {matricAdmsTh}
+                                    {sortTh('Contact', 'contact', 'px-4 py-5 text-left')}
+                                    {sortTh('Lab', 'lab', 'px-6 py-5 text-left')}
+                                    {sortTh('Category', 'category', 'px-6 py-5 text-left')}
+                                    {sortTh('Date Registered', 'registered', 'px-6 py-5 text-left')}
+                                    {sortTh('Expected End', 'end', 'px-6 py-5 text-left')}
+                                    {sortTh('Status / Action', 'status', 'px-6 py-5 text-left')}
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-gray-50">
