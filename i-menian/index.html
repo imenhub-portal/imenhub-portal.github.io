@@ -2118,6 +2118,108 @@
         const InputField = ({ label, value, onChange, type="text" }) => <div className="text-left"><label className="text-[10px] font-bold text-gray-400 uppercase ml-1">{label}</label><input required type={type} className="ios-input font-bold" value={value} onChange={e=>onChange(e.target.value)} /></div>;
         const SelectField = ({ label, options, value, onChange }) => <div className="text-left"><label className="text-[10px] font-bold text-gray-400 uppercase ml-1">{label}</label><select required className="ios-input font-bold" value={value} onChange={e=>onChange(e.target.value)}><option value="">-- Select --</option>{options.map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select></div>;
 
+        /* =============================================
+           QUESTION FIGURES — plain inline SVG, no libraries.
+           A question shows one when its "Figure" cell in the question_bank sheet holds one of these keys.
+           The drawings are neutral context (they never mark the correct answer) and are labelled by NAME,
+           never by option letter, so they stay correct if the options are re-ordered.
+           ============================================= */
+        const _FigFrame = ({ label, children }) => (
+            <svg viewBox="0 0 360 200" role="img" aria-label={label} style={{ width: '100%', height: 'auto', display: 'block' }} fontFamily="-apple-system, 'Segoe UI', Roboto, sans-serif">
+                <rect width="360" height="200" rx="16" fill="#f4f7fb" />
+                {children}
+            </svg>
+        );
+        const _Cap = ({ x, y, children, size = 13, weight = 600, fill = '#3a3a3c', anchor = 'middle' }) => (
+            <text x={x} y={y} textAnchor={anchor} fontSize={size} fontWeight={weight} fill={fill}>{children}</text>
+        );
+        const _Lead = ({ x1, y1, x2, y2 }) => <g><line x1={x1} y1={y1} x2={x2} y2={y2} stroke="#8e8e93" strokeWidth="1" /><circle cx={x2} cy={y2} r="2.2" fill="#8e8e93" /></g>;
+
+        const QUESTION_FIGURES = {
+            // Q: what must you wear in the lab (footwear)
+            footwear: (L) => { const t = (en, ms) => L === 'MS' ? ms : en; return (
+                <_FigFrame label={t('Four types of footwear', 'Empat jenis kasut')}>
+                    <g transform="translate(14,78)"><path d="M2 40V14Q2 8 8 8H20L28 22Q50 24 66 32Q70 35 70 40Z" fill="#3b82f6"/><rect y="40" width="70" height="7" rx="3.5" fill="#1e3a8a"/><path d="M24 20l8-6M30 25l8-6" stroke="#fff" strokeWidth="2" strokeLinecap="round"/></g>
+                    <g transform="translate(104,78)"><path d="M4 40Q4 28 16 26Q40 22 66 34Q70 38 70 40Z" fill="#f59e0b"/><rect y="40" width="70" height="7" rx="3.5" fill="#b45309"/></g>
+                    <g transform="translate(194,78)"><rect y="40" width="70" height="7" rx="3.5" fill="#92400e"/><path d="M20 40L28 24L36 40M42 40L50 28L58 40" stroke="#d97706" strokeWidth="6" fill="none" strokeLinejoin="round" strokeLinecap="round"/><path d="M6 40Q4 22 14 20" stroke="#d97706" strokeWidth="5" fill="none" strokeLinecap="round"/></g>
+                    <g transform="translate(284,78)"><path d="M2 36Q2 14 10 10L22 12Q40 30 62 32L64 40L12 42Z" fill="#ec4899"/><path d="M2 38L13 42L10 56L3 56Z" fill="#9d174d"/><rect x="12" y="40" width="54" height="5" rx="2.5" fill="#9d174d"/></g>
+                    <_Cap x="49" y="160" size={12}>{t('Closed-toe shoes', 'Kasut bertutup')}</_Cap><_Cap x="139" y="160" size={12}>{t('Slippers', 'Selipar')}</_Cap><_Cap x="229" y="160" size={12}>{t('Sandals', 'Sandal')}</_Cap><_Cap x="319" y="160" size={12}>{t('High heels', 'Tumit tinggi')}</_Cap>
+                </_FigFrame>); },
+
+            // Q: diluting concentrated acid
+            acid: (L) => { const t = (en, ms) => L === 'MS' ? ms : en; return (
+                <_FigFrame label={t('A bottle of concentrated acid and a beaker of water with a glass rod', 'Botol asid pekat dan bikar air dengan rod kaca')}>
+                    <g transform="translate(86,40)"><rect x="-10" y="0" width="20" height="16" rx="3" fill="#475569"/><path d="M-12 16H12L26 34V112Q26 120 18 120H-18Q-26 120-26 112V34Z" fill="#fde68a" stroke="#a16207" strokeWidth="2.5" strokeLinejoin="round"/><rect x="-18" y="56" width="36" height="34" rx="3" fill="#fff"/><text y="70" textAnchor="middle" fontSize="9" fontWeight="800" fill="#b91c1c">{t('ACID', 'ASID')}</text><path d="M0 74l9 14h-18z" fill="none" stroke="#b91c1c" strokeWidth="1.8" strokeLinejoin="round"/><path d="M-26 70" /></g>
+                    <g transform="translate(250,40)"><path d="M-44 8V104Q-44 118-30 118H30Q44 118 44 104V8" fill="#f8fafc" stroke="#64748b" strokeWidth="3" strokeLinecap="round"/><path d="M-42 48H42V104Q42 116 30 116H-30Q-42 116-42 104Z" fill="#7dd3fc" fillOpacity=".75"/><path d="M-40 48Q-20 42 0 48T40 48" stroke="#38bdf8" strokeWidth="2" fill="none"/><path d="M-44 8H-52M44 8H52" stroke="#64748b" strokeWidth="3" strokeLinecap="round"/><g transform="rotate(18)"><rect x="-4" y="-12" width="6" height="118" rx="3" fill="#e2e8f0" stroke="#94a3b8" strokeWidth="1.5"/></g></g>
+                    <_Cap x="86" y="172">{t('Concentrated acid', 'Asid pekat')}</_Cap><_Cap x="250" y="172">{t('Water in a beaker', 'Air dalam bikar')}</_Cap>
+                </_FigFrame>); },
+
+            // Q: biological safety cabinet
+            bsc: (L) => { const t = (en, ms) => L === 'MS' ? ms : en; return (
+                <_FigFrame label={t('Front view of a biological safety cabinet', 'Pandangan hadapan kabinet keselamatan biologi')}>
+                    <g transform="translate(-66,0)"><rect x="92" y="22" width="176" height="150" rx="10" fill="#cbd5e1" stroke="#64748b" strokeWidth="2.5"/>
+                    <rect x="102" y="32" width="156" height="22" rx="4" fill="#94a3b8"/><_Cap x="180" y="48" size="10" fill="#fff" weight={700}>HEPA</_Cap>
+                    <rect x="106" y="62" width="148" height="72" rx="4" fill="#e0f2fe" stroke="#475569" strokeWidth="2"/>
+                    <path d="M118 126V78M118 78l-5 8M118 78l5 8M180 126V84M180 84l-5 8M180 84l5 8M242 126V78M242 78l-5 8M242 78l5 8" stroke="#38bdf8" strokeWidth="2" fill="none" strokeLinecap="round"/>
+                    <rect x="102" y="134" width="156" height="10" fill="#475569"/><rect x="102" y="144" width="156" height="20" rx="3" fill="#94a3b8"/>
+                    <_Lead x1="268" y1="43" x2="300" y2="43"/><_Cap x="304" y="47" anchor="start" size={12.5}>{t('HEPA filter', 'Penapis HEPA')}</_Cap>
+                    <_Lead x1="254" y1="98" x2="300" y2="98"/><_Cap x="304" y="102" anchor="start" size={12.5}>{t('Sash (window)', 'Tingkap hadapan')}</_Cap>
+                    <_Lead x1="258" y1="139" x2="300" y2="139"/><_Cap x="304" y="143" anchor="start" size={12.5}>{t('Work surface', 'Permukaan kerja')}</_Cap>
+                    </g>
+                    <_Cap x="112" y="192" size={11.5} fill="#0284c7" weight={700}>↑ {t('airflow', 'aliran udara')}</_Cap>
+                </_FigFrame>); },
+
+            // Q: needles and recapping
+            needle: (L) => { const t = (en, ms) => L === 'MS' ? ms : en; return (
+                <_FigFrame label={t('A syringe with a needle, its cap, and a sharps container', 'Picagari berjarum, penutupnya dan bekas benda tajam')}>
+                    <g transform="translate(20,56)"><rect x="40" y="18" width="104" height="26" rx="4" fill="#f8fafc" stroke="#64748b" strokeWidth="2.5"/><path d="M60 18V44M80 18V44M100 18V44M120 18V44" stroke="#cbd5e1" strokeWidth="1.5"/><rect x="144" y="26" width="10" height="10" fill="#94a3b8"/><path d="M154 31H196" stroke="#475569" strokeWidth="2.5" strokeLinecap="round"/><rect x="14" y="26" width="28" height="10" rx="2" fill="#94a3b8"/><rect x="2" y="21" width="12" height="20" rx="3" fill="#64748b"/><rect x="70" y="20" width="40" height="22" fill="#38bdf8" fillOpacity=".55"/></g>
+                    <g transform="translate(206,40)"><path d="M0 8H44V22H0Z" fill="#fb923c" stroke="#c2410c" strokeWidth="2"/><_Cap x="22" y="40" size={12}>{t('needle cap', 'penutup jarum')}</_Cap></g>
+                    <g transform="translate(268,84)"><path d="M0 8H72V72Q72 78 66 78H6Q0 78 0 72Z" fill="#facc15" stroke="#a16207" strokeWidth="2.5" strokeLinejoin="round"/><rect x="-4" y="2" width="80" height="12" rx="3" fill="#ef4444"/><rect x="20" y="4" width="32" height="5" rx="2" fill="#7f1d1d"/><path d="M36 38l10 18h-20z" fill="none" stroke="#7f1d1d" strokeWidth="2.5" strokeLinejoin="round"/></g>
+                    <_Cap x="116" y="170">{t('Syringe with needle', 'Picagari berjarum')}</_Cap><_Cap x="304" y="184" size={12}>{t('Sharps container', 'Bekas benda tajam')}</_Cap>
+                </_FigFrame>); },
+
+            // Q: what does earthing do
+            earthing: (L) => { const t = (en, ms) => L === 'MS' ? ms : en; return (
+                <_FigFrame label={t('Three-pin plug with live, neutral and earth pins, connected to an appliance', 'Palam tiga pin dengan pin hidup, neutral dan bumi, disambung ke peralatan')}>
+                    <rect x="26" y="40" width="110" height="112" rx="16" fill="#e2e8f0" stroke="#64748b" strokeWidth="2.5"/>
+                    <rect x="48" y="58" width="12" height="30" rx="2" fill="#475569"/><rect x="100" y="58" width="12" height="30" rx="2" fill="#475569"/><rect x="74" y="94" width="12" height="38" rx="2" fill="#16a34a"/>
+                    <_Cap x="54" y="106" size={11} weight={700}>L</_Cap><_Cap x="106" y="106" size={11} weight={700}>N</_Cap><_Cap x="80" y="148" size={11} weight={700} fill="#15803d">E</_Cap>
+                    <path d="M136 80H190M136 100H180" stroke="#94a3b8" strokeWidth="3" strokeLinecap="round"/>
+                    <path d="M80 152V176H240" stroke="#16a34a" strokeWidth="3" strokeLinecap="round" fill="none"/>
+                    <rect x="190" y="52" width="130" height="86" rx="12" fill="#fff" stroke="#64748b" strokeWidth="2.5"/><rect x="204" y="66" width="102" height="40" rx="6" fill="#dbeafe"/><circle cx="212" cy="122" r="5" fill="#94a3b8"/><rect x="226" y="118" width="60" height="8" rx="4" fill="#cbd5e1"/><_Cap x="255" y="92" size={12.5}>{t('Appliance (metal case)', 'Peralatan (badan logam)')}</_Cap>
+                    <path d="M255 138V176H240" stroke="#16a34a" strokeWidth="3" fill="none"/><path d="M228 176H252M234 182H246M239 188H241" stroke="#16a34a" strokeWidth="3" strokeLinecap="round"/>
+                    <_Cap x="180" y="26" size={12}>L = {t('Live', 'Hidup')} · N = {t('Neutral', 'Neutral')} · E = {t('Earth', 'Bumi')}</_Cap>
+                </_FigFrame>); },
+
+            // Q: gas cylinder parts
+            gasparts: (L) => { const t = (en, ms) => L === 'MS' ? ms : en; return (
+                <_FigFrame label={t('A gas cylinder with valve, regulator and pressure gauges', 'Silinder gas dengan injap, pengatur dan tolok tekanan')}>
+                    <g transform="translate(4,0)"><rect x="136" y="84" width="58" height="100" rx="26" fill="#94a3b8" stroke="#475569" strokeWidth="2.5"/><rect x="136" y="84" width="58" height="26" rx="13" fill="#64748b"/>
+                    <rect x="154" y="62" width="22" height="26" rx="4" fill="#475569"/>
+                    <rect x="146" y="44" width="38" height="22" rx="5" fill="#f59e0b" stroke="#b45309" strokeWidth="2.5"/>
+                    <circle cx="124" cy="38" r="17" fill="#fff" stroke="#475569" strokeWidth="2.5"/><path d="M124 38L134 30" stroke="#dc2626" strokeWidth="2.5" strokeLinecap="round"/><circle cx="124" cy="38" r="2.5" fill="#475569"/>
+                    <circle cx="206" cy="38" r="17" fill="#fff" stroke="#475569" strokeWidth="2.5"/><path d="M206 38L198 28" stroke="#dc2626" strokeWidth="2.5" strokeLinecap="round"/><circle cx="206" cy="38" r="2.5" fill="#475569"/>
+                    <path d="M184 52H236" stroke="#475569" strokeWidth="4" strokeLinecap="round"/>
+                    <_Lead x1="154" y1="136" x2="92" y2="136"/><_Cap x="88" y="140" anchor="end" size={11.5}>{t('Gas cylinder', 'Silinder gas')}</_Cap>
+                    <_Lead x1="154" y1="74" x2="92" y2="84"/><_Cap x="88" y="88" anchor="end" size={11.5}>{t('Cylinder valve', 'Injap silinder')}</_Cap>
+                    <_Lead x1="146" y1="56" x2="60" y2="62"/><_Cap x="56" y="66" anchor="end" size={11.5}>{t('Regulator', 'Pengatur')}</_Cap>
+                    <_Lead x1="214" y1="26" x2="262" y2="22"/><_Cap x="266" y="26" anchor="start" size={11.5}>{t('Pressure gauge', 'Tolok tekanan')}</_Cap>
+                    <_Lead x1="232" y1="52" x2="270" y2="64"/><_Cap x="274" y="68" anchor="start" size={11.5}>{t('Outlet', 'Salur keluar')}</_Cap>
+                    </g>
+                </_FigFrame>); },
+
+            // Q: why cylinders are secured upright
+            secured: (L) => { const t = (en, ms) => L === 'MS' ? ms : en; return (
+                <_FigFrame label={t('A gas cylinder standing upright, chained to a wall', 'Silinder gas berdiri tegak, dirantai pada dinding')}>
+                    <rect x="40" y="16" width="14" height="156" fill="#cbd5e1"/><rect x="0" y="172" width="360" height="28" fill="#e2e8f0"/><path d="M0 172H360" stroke="#94a3b8" strokeWidth="2"/>
+                    <rect x="148" y="70" width="58" height="102" rx="26" fill="#94a3b8" stroke="#475569" strokeWidth="2.5"/><rect x="168" y="48" width="18" height="24" rx="4" fill="#475569"/><rect x="160" y="30" width="34" height="20" rx="8" fill="#f59e0b" stroke="#b45309" strokeWidth="2"/>
+                    <path d="M54 102H148M54 112H148" stroke="#475569" strokeWidth="3" strokeDasharray="6 3" strokeLinecap="round"/><rect x="146" y="98" width="62" height="18" rx="4" fill="none" stroke="#475569" strokeWidth="3" strokeDasharray="6 3"/>
+                    <circle cx="54" cy="107" r="6" fill="#475569"/>
+                    <_Cap x="177" y="190" size={12.5}>{t('Cylinder, upright and chained to the wall', 'Silinder tegak dan dirantai pada dinding')}</_Cap>
+                </_FigFrame>); }
+        };
+        const QuestionFigure = ({ name, lang }) => { const f = QUESTION_FIGURES[String(name || '').trim().toLowerCase()]; return f ? f(lang) : null; };
+
         const AssessmentSession = ({ appId, onFinish, onCancel, showToast, embedded = false, onPass }) => {
             const [lang, setLang] = useState('EN');
             const [questions, setQuestions] = useState([]);
@@ -2126,6 +2228,7 @@
             const [failModal, setFailModal] = useState(false);
             const [completed, setCompleted] = useState(false);
             const [isSubmitting, setIsSubmitting] = useState(false);
+            const [showMissing, setShowMissing] = useState(false);   // after a submit attempt, unanswered questions are highlighted
 
             useEffect(() => {
                 google.script.run.withSuccessHandler(q => {
@@ -2147,6 +2250,15 @@
             };
 
             const submit = () => {
+                // Unanswered questions are pointed out first — they are not counted as a failed attempt.
+                const firstMissing = questions.find(q => !answers[q.id]);
+                if (firstMissing) {
+                    setShowMissing(true);
+                    showToast(`${questions.filter(q => !answers[q.id]).length} question(s) not answered yet.`, "error");
+                    const el = document.getElementById('q-' + firstMissing.id);
+                    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    return;
+                }
                 let score = 0;
                 const total = questions.length;
                 questions.forEach(q => { if (answers[q.id] === q.answer) score++; });
@@ -2174,53 +2286,88 @@
                 </div>
             );
 
+            const total = questions.length;
+            const answeredCount = questions.filter(q => answers[q.id]).length;
+            const pct = total ? Math.round(answeredCount / total * 100) : 0;
+
             return (
-                <div className="min-h-screen bg-[#f2f2f7] p-6 pb-24 text-left relative">
+                <div className="min-h-screen bg-[#f2f2f7] px-4 md:px-6 pb-28 text-left relative">
                     <div style={{zIndex: 1000, position: 'relative'}}>
                         <ConfirmModal show={failModal} title="Assessment Not Passed" msg="You must answer ALL questions correctly to proceed. Please review your answers and try again." onConfirm={()=>setFailModal(false)} onCancel={()=>setFailModal(false)} />
                     </div>
-                    <div className="max-w-3xl mx-auto space-y-10">
-                        <div className="ios-card p-10 bg-white">
-                            <div className="flex justify-between mb-6">
-                                <div><h2 className="text-xl font-bold uppercase">Safety Assessment</h2><p className="text-[10px] text-gray-400 font-bold uppercase tracking-widest">100% Score Required</p></div>
-                                <div className="bg-gray-100 p-1 rounded-xl">
-                                    <button onClick={()=>setLang('EN')} className={`px-4 py-1.5 rounded-lg text-[11px] font-bold ${lang==='EN' ? 'bg-white shadow-sm text-[#007aff]' : 'text-gray-500'}`}>English</button>
-                                    <button onClick={()=>setLang('MS')} className={`px-4 py-1.5 rounded-lg text-[11px] font-bold ${lang==='MS' ? 'bg-white shadow-sm text-[#007aff]' : 'text-gray-500'}`}>B. Melayu</button>
-                                </div>
+
+                    {/* Sticky bar: title, progress and language stay in view while scrolling */}
+                    <div className="sticky top-0 z-40 -mx-4 md:-mx-6 px-4 md:px-6 py-3 bg-[#f2f2f7]/90 backdrop-blur border-b border-gray-200">
+                        <div className="max-w-4xl mx-auto flex items-center gap-4">
+                            <div className="min-w-0">
+                                <h2 className="text-sm font-bold uppercase leading-tight">Safety Assessment</h2>
+                                <p className="text-[10px] text-gray-400 font-bold uppercase tracking-widest">100% score required</p>
                             </div>
-                            <div className="border-t pt-6 space-y-4 text-left">
-                                <p className="text-xs font-bold uppercase text-[#007aff]">Objective</p>
-                                <p className="text-sm text-gray-600 text-left">The objective is to validate applicant readiness for laboratory safety at IMEN. Answer every question correctly to proceed.</p>
+                            <div className="flex-1 min-w-0">
+                                <div className="flex justify-end sm:justify-between text-[10px] font-bold text-gray-500 mb-1"><span className="hidden sm:inline">{lang === 'EN' ? 'Answered' : 'Dijawab'}</span><span className="whitespace-nowrap">{answeredCount} / {total}</span></div>
+                                <div className="h-2 rounded-full bg-gray-200 overflow-hidden"><div className="h-full rounded-full bg-[#007aff] transition-all duration-300" style={{ width: pct + '%' }} /></div>
                             </div>
-                            <div className="w-full flex justify-between items-center mt-6">
-                                {embedded && onCancel
-                                    ? <button onClick={onCancel} className="text-[10px] font-bold text-gray-400 uppercase tracking-wider hover:text-gray-600">← Back to form</button>
-                                    : <span></span>}
+                            <div className="bg-gray-200/70 p-1 rounded-xl shrink-0">
+                                <button onClick={()=>setLang('EN')} className={`px-3 py-1.5 rounded-lg text-[11px] font-bold ${lang==='EN' ? 'bg-white shadow-sm text-[#007aff]' : 'text-gray-500'}`}>EN</button>
+                                <button onClick={()=>setLang('MS')} className={`px-3 py-1.5 rounded-lg text-[11px] font-bold ${lang==='MS' ? 'bg-white shadow-sm text-[#007aff]' : 'text-gray-500'}`}>BM</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="max-w-4xl mx-auto space-y-5 pt-5">
+                        <div className="ios-card px-6 py-5 bg-white flex flex-wrap items-center justify-between gap-3">
+                            <p className="text-sm text-gray-600 flex-1 min-w-[220px]">
+                                {lang === 'EN'
+                                    ? 'Validate your readiness for laboratory safety at IMEN. Answer every question correctly to proceed. Pictures are only there to help you understand the question.'
+                                    : 'Sahkan kesediaan keselamatan makmal anda di IMEN. Jawab semua soalan dengan betul untuk meneruskan. Gambar hanyalah bantuan untuk memahami soalan.'}
+                            </p>
+                            <div className="flex items-center gap-3">
+                                {embedded && onCancel && <button onClick={onCancel} className="text-[10px] font-bold text-gray-400 uppercase tracking-wider hover:text-gray-600">← Back to form</button>}
                                 <button onClick={handleAutofill} className="text-[9px] font-bold text-rose-500 uppercase border border-rose-100 px-3 py-1 rounded-lg hover:bg-rose-50 transition-all shadow-sm">Autofill (Admin Debug)</button>
                             </div>
                         </div>
 
-                        {questions.map((q, idx) => (
-                            <div key={q.id} className="ios-card p-10 bg-white">
-                                <div className="flex gap-4 mb-8">
-                                    <span className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center text-xs font-bold">{idx + 1}</span>
-                                    <p className="text-lg font-bold">{lang === 'EN' ? q.text_en : q.text_ms}</p>
+                        {questions.map((q, idx) => {
+                            const answered = !!answers[q.id];
+                            const missing = showMissing && !answered;
+                            const hasFig = !!(q.figure && QUESTION_FIGURES[String(q.figure).trim().toLowerCase()]);
+                            return (
+                                <div key={q.id} id={'q-' + q.id}
+                                     className={`ios-card bg-white p-5 md:p-7 border-2 transition-colors ${missing ? 'border-amber-400' : answered ? 'border-transparent' : 'border-transparent'}`}>
+                                    <div className={`grid gap-5 ${hasFig ? 'md:grid-cols-[1fr_1fr] items-start' : ''}`}>
+                                        {hasFig && (
+                                            <div className="rounded-2xl overflow-hidden border border-gray-100 md:sticky md:top-24">
+                                                <QuestionFigure name={q.figure} lang={lang} />
+                                            </div>
+                                        )}
+                                        <div>
+                                            <div className="flex gap-3 mb-4">
+                                                <span className={`shrink-0 w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold ${answered ? 'bg-[#007aff] text-white' : missing ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-600'}`}>{answered ? '✓' : idx + 1}</span>
+                                                <p className="text-base md:text-lg font-bold leading-snug pt-0.5">{lang === 'EN' ? q.text_en : q.text_ms}</p>
+                                            </div>
+                                            {missing && <p className="text-[11px] font-bold text-amber-600 mb-2 -mt-2 ml-11">{lang === 'EN' ? 'Please answer this question.' : 'Sila jawab soalan ini.'}</p>}
+                                            <div className={`grid gap-2.5 ${hasFig ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'}`}>
+                                                {Object.entries(lang === 'EN' ? q.options_en : q.options_ms).map(([key, text]) => {
+                                                    const on = answers[q.id] === key;
+                                                    return (
+                                                        <button key={key} onClick={() => setAnswers(a => ({ ...a, [q.id]: key }))} disabled={isSubmitting}
+                                                            className={`flex items-center gap-3 px-4 py-3 rounded-2xl text-left text-sm font-semibold border-2 transition-all ${on ? 'border-[#007aff] bg-blue-50 text-[#007aff]' : 'border-transparent bg-gray-50 text-gray-600 hover:bg-gray-100'}`}>
+                                                            <span className={`shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold ${on ? 'bg-[#007aff] text-white' : 'bg-white text-gray-400 border border-gray-200'}`}>{key}</span>
+                                                            <span className="leading-snug">{text}</span>
+                                                        </button>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
+                                    </div>
                                 </div>
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                    {Object.entries(lang === 'EN' ? q.options_en : q.options_ms).map(([key, text]) => (
-                                        <button key={key} onClick={() => setAnswers({...answers, [q.id]: key})} disabled={isSubmitting}
-                                            className={`p-5 rounded-2xl text-left font-semibold border-2 transition-all ${answers[q.id] === key ? 'border-[#007aff] bg-blue-50 text-[#007aff]' : 'border-transparent bg-gray-50 text-gray-500'}`}>
-                                            {key}. {text}
-                                        </button>
-                                    ))}
-                                </div>
-                            </div>
-                        ))}
+                            );
+                        })}
 
-                        <div className="fixed bottom-0 left-0 w-full p-6 bg-white/80 backdrop-blur-xl border-t z-50">
+                        <div className="fixed bottom-0 left-0 w-full px-4 md:px-6 py-4 bg-white/85 backdrop-blur-xl border-t z-50">
                             <button onClick={submit} disabled={isSubmitting}
-                                className={`max-w-3xl mx-auto w-full py-5 font-bold uppercase tracking-widest shadow-xl transition-all duration-300 ${!isSubmitting ? 'btn-primary' : 'bg-gray-300 text-gray-500 cursor-not-allowed rounded-2xl'}`}>
-                                {isSubmitting ? 'Processing...' : 'Submit Session'}
+                                className={`max-w-4xl mx-auto block w-full py-4 font-bold uppercase tracking-widest shadow-xl transition-all duration-300 ${!isSubmitting ? 'btn-primary' : 'bg-gray-300 text-gray-500 cursor-not-allowed rounded-2xl'}`}>
+                                {isSubmitting ? 'Processing...' : (answeredCount < total ? `Submit · ${answeredCount}/${total} answered` : 'Submit Session')}
                             </button>
                         </div>
                     </div>
