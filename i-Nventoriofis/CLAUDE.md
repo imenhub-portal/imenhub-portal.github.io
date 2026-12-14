@@ -557,6 +557,8 @@ Each of these looks like an oversight and is not.
   "no answer". Verified both ways: prefetch-fails-then-succeeds recovers silently, and
   both-fail stops after exactly one retry with the real error named.
 
+- **A write patches the screen from its own result; the re-read only reconciles.** `submitAction(btn, action, payload, okMsg, onResult)` applies the server's confirmed result to `D` (`patchStock` for Tambah/Keluar Stok), re-renders, closes the drawer, and only then runs `refresh(true)` in the background. It used to wait on `refresh()` and show the error banner if that empty/slow `getInitialData` re-read failed — so a stock add that had succeeded looked like an error until a manual reload. `refresh` retries an empty answer up to twice per call (the old once-per-page-load flag made every later empty answer an error).
+
 - **A failed refresh is never silent.** `refresh(true)` used to swallow its failure
   whenever the localStorage cache had already painted something, on the reasoning that the
   user still had usable data. In practice that turned every backend outage into "the

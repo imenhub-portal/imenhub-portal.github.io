@@ -1153,9 +1153,9 @@ function api(action, payload, onOk, onErr) {
 // on boot, where a warm cache means a network blip is not worth a banner.
 // Set once per boot, so an empty answer is retried exactly once and never
 // turns into a loop.
-var EMPTY_RETRIED = false;
 
-function refresh(cb) {
+function refresh(cb, tries) {
+  tries = tries || 0;
   var silent = (cb === true);
   var done = (typeof cb === 'function') ? cb : null;
   google.script.run
@@ -1170,9 +1170,11 @@ function refresh(cb) {
       // a failure and is worth one more attempt: the first request can land
       // while the transport is still settling, particularly when the page is
       // framed. Once only — a second empty answer is a real answer.
-      if (!EMPTY_RETRIED) {
-        EMPTY_RETRIED = true;
-        setTimeout(function () { refresh(done || undefined); }, 900);
+      // Per call chain, not per page load: the flag used to be set once for
+      // the whole session, so after the first empty answer every later one —
+      // e.g. the re-read after a stock write — went straight to the error banner.
+      if (tries < 2) {
+        setTimeout(function () { refresh(done || (silent ? true : undefined), tries + 1); }, 900 * (tries + 1));
         return;
       }
       showSyncErr('Pelayan menjawab tanpa data.');
@@ -2755,15 +2757,35 @@ function unbusy(btn) {
   if (btn.dataset.old) btn.innerHTML = btn.dataset.old;
 }
 // Every write follows the same shape: submit, refresh, toast, close.
-function submitAction(btn, action, payload, okMsg) {
+// `onResult(result)` is optional: it patches the in-memory data from what the
+// server just confirmed, so the screen is right the instant the write
+// succeeds. The follow-up refresh is only a reconciliation, never the thing
+// the user's view depends on — a write that succeeded must not look like an
+// error because the *re-read* hiccuped (an empty/slow getInitialData).
+function submitAction(btn, action, payload, okMsg, onResult) {
   busy(btn);
-  api(action, payload, function () {
-    refresh(function () {
-      unbusy(btn);
-      closeDrawer();
-      toast(okMsg, 'ok');
-    });
+  api(action, payload, function (result) {
+    if (onResult && D) {
+      try { onResult(result); saveCache(D); render(); } catch (e) { console.warn('[patch]', e); }
+    }
+    unbusy(btn);
+    closeDrawer();
+    toast(okMsg, 'ok');
+    refresh(true);
   }, function (e) { unbusy(btn); drawerErr(e); });
+}
+
+// Applies a StockAdd/StockRemove result to the item already on screen. The
+// server returns the new balance; for a consumable total and available move
+// together, so both take the same delta.
+function patchStock(res) {
+  var it = res && itemById(res.id);
+  if (!it) return;
+  var delta = Number(res.quantity_available) - Number(it.quantity_available || 0);
+  it.quantity_available = Number(res.quantity_available);
+  it.quantity_total = Math.max(0, Number(it.quantity_total || 0) + delta);
+  if (it.quantity_available <= 0) it.status = 'maintenance';
+  else if (it.status !== 'assigned') it.status = 'available';
 }
 
 // ── Item form (add / edit) ────────────────────────────────────────────
@@ -3107,7 +3129,7 @@ function doStock(btn, id, action) {
   if ($('sDate')) p.received_date = val('sDate');
   if ($('sSource')) p.source = val('sSource');
   submitAction(btn, action, p,
-    action === 'StockAdd' ? 'Stok ditambah.' : 'Stok dikeluarkan.');
+    action === 'StockAdd' ? 'Stok ditambah.' : 'Stok dikeluarkan.', patchStock);
 }
 
 // ── Decommission ──────────────────────────────────────────────────────
