@@ -35,7 +35,7 @@
                        'getPhotosBatch','lookupReturningApplicant','precheckApplicant','verifyAdminPin',
                        'verifyStaffAccess','verifyEmailToken','submitFullApplication','submitAssessmentResults',
                        'updateApplicationStatus','saveAdmsId','assignRoleToLab','initiateAccessVerification',
-                       'staffRevokeUser','staffReinstateUser','syncStaffData','syncLabData'];
+                       'staffRevokeUser','staffReinstateUser','liveHeartbeat','syncStaffData','syncLabData'];
 
         function makeRunner() {
             var onOk  = function () {};
@@ -399,6 +399,7 @@
                                 if (name === 'getInitialData')   result = _mockData;
                                 else if (name === 'loadQuestions') result = [];
                                 else if (name === 'verifyAdminPin') result = false;
+                                else if (name === 'liveHeartbeat') result = { visitors: 7, stats: { total: 421, groups: [{label:'Staff',count:231},{label:'Postdoc / Officer',count:10},{label:'Research Assistant',count:27},{label:'PhD',count:83},{label:'MSc',count:68},{label:'FYP / Undergraduate',count:7},{label:'Intern / Attachment',count:12}], asOf: new Date().toISOString() } };
                                 else if (name === 'verifyStaffAccess') result = { ok: false }; // always denied in local preview (no DB access)
                                 else if (name === 'verifyEmailToken')  result = { ok: false }; // always denied in local preview (no DB access)
                                 else if (name === 'precheckApplicant')      { var _c=String((_args[0]||{}).category||''); var _st=/staff/i.test(_c); var _em=String((_args[0]||{}).email||'').toLowerCase(); var _ret=/return/.test(_em); result = _ret ? { isStaff:false, isReturning:true, admsId:'643', needsNda:false, needsAssessment:false, hasPhoto:true } : { isStaff:_st, isReturning:false, admsId:'', needsNda:!_st, needsAssessment:!_st, hasPhoto:false }; }
@@ -708,6 +709,7 @@
             const [staffLabNames, setStaffLabNames] = useState([]);    // all labs assigned to this PIC/HOL (empty = no restriction)
             const [assessmentTarget, setAssessmentTarget] = useState(null);
             const [assessmentLocked, setAssessmentLocked] = useState(null);
+            const live = useLivePresence();   // anonymous visitor count + lab-community numbers for the landing page
             const showToast = (msg, type = 'info') => { setToast({ msg, type }); setTimeout(() => setToast(null), 4000); };
             const refreshData = () => { if (typeof google === 'undefined') return; setIsLoading(true); google.script.run.withSuccessHandler((data) => { setDb(data); writeRefCache(data); setIsLoading(false); }).withFailureHandler(()=>setIsLoading(false)).getInitialData(AUTH_TOKEN); };
 
@@ -899,6 +901,7 @@
                 <div className="min-h-screen pb-12">
                     {viewMode === 'landing' ? (
                         <BentoGridLanding
+                            live={live}
                             onSelectRole={(r) => {
                             if (r === 'admin') setShowAdminLogin(true);
                             else if (r === 'pic' || r === 'hol') openStaffLogin(r);
@@ -951,7 +954,7 @@
                 <div className={`${wide ? 'max-w-[1600px] px-4 lg:px-8' : 'max-w-5xl px-6'} mx-auto h-16 flex items-center justify-between`}>
                     <div className="flex items-center gap-4">
                         {userRole !== 'applicant' && <button onClick={onBack} className="flex items-center gap-1.5 text-[#007aff] font-bold text-sm"><Icons.Back className="w-4 h-4"/> <span>Back</span></button>}
-                        <span className="font-bold text-lg">i-Menian</span>
+                        <ImenLogo height={34} /><span className="font-bold text-lg">i-Menian</span>
                     </div>
                     <div className="flex bg-gray-200/50 p-1 rounded-xl">
                         {userRole === 'applicant' ? (
@@ -991,16 +994,195 @@
             </div>
         );
 
-        const BentoGridLanding = ({ onSelectRole, showAdminLogin, setShowAdminLogin, adminPin, setAdminPin, verifyAdmin }) => (
-            <div className="min-h-screen flex flex-col items-center justify-center p-6 relative overflow-hidden" style={{background:'linear-gradient(145deg,#eef3ff 0%,#f8f9ff 45%,#edfaf4 100%)'}}>
+        /* =============================================
+           LANDING EXTRAS — live clock, flowing hexagon background, live numbers, IMEN logo
+           ============================================= */
+        const IMEN_LOGO_URL = (['localhost', '127.0.0.1', ''].includes(window.location.hostname) ? '' : 'https://imenhub-portal.github.io/i-menian/') + 'imen-logo.png';
+
+        // The logo file is wide (the right side is white text for dark backgrounds), so only the emblem + "imen" is shown.
+        const ImenLogo = ({ height = 64, style }) => {
+            const s = height / 178;   // emblem box inside the PNG: x 16..144, y 18..196 of 691x220
+            return (
+                <span role="img" aria-label="IMEN — Institute of Microengineering and Nanoelectronics, UKM"
+                      style={{ display: 'inline-block', width: 128 * s, height: 178 * s, flexShrink: 0,
+                               backgroundImage: `url(${IMEN_LOGO_URL})`, backgroundRepeat: 'no-repeat',
+                               backgroundSize: `${691 * s}px ${220 * s}px`, backgroundPosition: `${-16 * s}px ${-18 * s}px`, ...style }} />
+            );
+        };
+
+        // Browser-tab id + 45-second heartbeat. Returns { visitors, stats } or null (backend not deployed / offline → widgets stay hidden).
+        const _LIVE_VID = (() => {
+            try {
+                let v = sessionStorage.getItem('imen_vid');
+                if (!v) { v = 'v' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36); sessionStorage.setItem('imen_vid', v); }
+                return v;
+            } catch (e) { return 'v' + Math.random().toString(36).slice(2, 12); }
+        })();
+        const useLivePresence = () => {
+            const [live, setLive] = useState(null);
+            useEffect(() => {
+                if (typeof google === 'undefined' || !google.script || !google.script.run) return;
+                let stopped = false, timer = null;
+                const schedule = () => { clearTimeout(timer); timer = setTimeout(ping, 45000); };
+                const ping = () => {
+                    if (stopped) return;
+                    if (!document.hidden) {
+                        try {
+                            google.script.run
+                                .withSuccessHandler(r => { if (!stopped && r && typeof r.visitors === 'number') setLive(r); })
+                                .withFailureHandler(() => {})
+                                .liveHeartbeat(_LIVE_VID);
+                        } catch (e) {}
+                    }
+                    schedule();
+                };
+                const onVis = () => { if (!document.hidden) ping(); };
+                ping();
+                document.addEventListener('visibilitychange', onVis);
+                return () => { stopped = true; clearTimeout(timer); document.removeEventListener('visibilitychange', onVis); };
+            }, []);
+            return live;
+        };
+
+        // Ticking clock (Kuala Lumpur time) — proof the page is alive
+        const LiveClock = () => {
+            const [now, setNow] = useState(new Date());
+            useEffect(() => { const t = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(t); }, []);
+            const tz = 'Asia/Kuala_Lumpur';
+            const time = now.toLocaleTimeString('en-GB', { timeZone: tz, hour12: false });
+            const date = now.toLocaleDateString('en-GB', { timeZone: tz, weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
+            return (
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', marginTop: '14px', padding: '7px 16px', borderRadius: '100px',
+                              background: 'rgba(255,255,255,0.7)', border: '1px solid rgba(255,255,255,0.95)', boxShadow: '0 2px 12px rgba(0,0,0,0.05)',
+                              backdropFilter: 'blur(14px)', WebkitBackdropFilter: 'blur(14px)' }}>
+                    <span className="imen-live-dot" aria-hidden="true"></span>
+                    <span style={{ fontSize: '9px', fontWeight: 800, letterSpacing: '1.6px', color: '#16a34a' }}>LIVE</span>
+                    <span style={{ fontSize: '11px', color: '#6b7280', fontWeight: 600 }}>{date}</span>
+                    <span aria-label="Current time" style={{ fontSize: '15px', fontWeight: 800, color: '#111827', fontVariantNumeric: 'tabular-nums', letterSpacing: '0.5px' }}>{time}</span>
+                    <span style={{ fontSize: '9px', color: '#9ca3af', fontWeight: 700 }}>MYT</span>
+                </div>
+            );
+        };
+
+        // Hexagon lines drifting slowly across the background, with a few edges "flowing" with light
+        const _HEX = (() => {
+            const r = 46, h = Math.sqrt(3) * r, W = 1600, H = 1000;
+            const hexPath = (cx, cy) => { const p = []; for (let i = 0; i < 6; i++) { const a = Math.PI / 3 * i; p.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]); } return 'M' + p.map(q => q[0].toFixed(1) + ' ' + q[1].toFixed(1)).join('L') + 'Z'; };
+            let d = '', centers = [];
+            for (let c = -3; c * 1.5 * r < W + 3 * r; c++) {
+                for (let row = -3; row * h < H + 3 * h; row++) {
+                    const cx = c * 1.5 * r, cy = row * h + (c % 2 ? h / 2 : 0);
+                    d += hexPath(cx, cy);
+                    if (cx > 0 && cx < W && cy > 0 && cy < H) centers.push([cx, cy]);
+                }
+            }
+            // deterministic pick of hexes that carry a travelling light
+            let seed = 20261215; const rnd = () => (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296;
+            const flows = []; const used = new Set();
+            while (flows.length < 18) {
+                const k = Math.floor(rnd() * centers.length); if (used.has(k)) continue; used.add(k);
+                flows.push({ d: hexPath(centers[k][0], centers[k][1]), delay: (rnd() * 9).toFixed(2), dur: (5 + rnd() * 5).toFixed(2), color: ['#007aff', '#5856d6', '#34c759', '#0ea5e9'][Math.floor(rnd() * 4)] });
+            }
+            return { d, flows, dx: 3 * r, dy: h };
+        })();
+        const HexBackground = () => (
+            <div aria-hidden="true" style={{ position: 'absolute', inset: 0, zIndex: 0, pointerEvents: 'none', overflow: 'hidden',
+                                            WebkitMaskImage: 'radial-gradient(ellipse 85% 75% at 50% 45%, #000 35%, rgba(0,0,0,0.35) 100%)',
+                                            maskImage: 'radial-gradient(ellipse 85% 75% at 50% 45%, #000 35%, rgba(0,0,0,0.35) 100%)' }}>
+                <style>{`
+                    @keyframes imenHexDrift { from { transform: translate(0,0); } to { transform: translate(${_HEX.dx}px, ${_HEX.dy}px); } }
+                    @keyframes imenHexFlow  { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+                    @keyframes imenLivePulse { 0% { box-shadow: 0 0 0 0 rgba(34,197,94,.55); } 70% { box-shadow: 0 0 0 8px rgba(34,197,94,0); } 100% { box-shadow: 0 0 0 0 rgba(34,197,94,0); } }
+                    .imen-visitors { right: 20px; bottom: 28px; }
+                    @media (max-width: 640px) { .imen-visitors { right: 16px; bottom: 92px; } }
+                    .imen-hex-drift { animation: imenHexDrift 80s linear infinite; }
+                    .imen-hex-flow  { stroke-dasharray: 12 88; animation: imenHexFlow 7s linear infinite; }
+                    .imen-live-dot  { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; display: inline-block; animation: imenLivePulse 2s ease-out infinite; }
+                    @media (prefers-reduced-motion: reduce) { .imen-hex-drift, .imen-hex-flow, .imen-live-dot { animation: none !important; } }
+                `}</style>
+                <svg viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice" style={{ width: '100%', height: '100%', display: 'block' }}>
+                    <g className="imen-hex-drift">
+                        <path d={_HEX.d} fill="none" stroke="#007aff" strokeOpacity="0.16" strokeWidth="1.2" />
+                        {_HEX.flows.map((f, i) => (
+                            <path key={i} d={f.d} pathLength="100" fill="none" stroke={f.color} strokeOpacity="0.75" strokeWidth="2.2" strokeLinecap="round"
+                                  className="imen-hex-flow" style={{ animationDelay: `-${f.delay}s`, animationDuration: `${f.dur}s` }} />
+                        ))}
+                    </g>
+                </svg>
+            </div>
+        );
+
+        // Floating "visitors online now" card, bottom-right
+        const LiveVisitorsDialog = ({ visitors }) => {
+            const [open, setOpen] = useState(true);
+            if (typeof visitors !== 'number') return null;
+            if (!open) return (
+                <button onClick={() => setOpen(true)} aria-label="Show visitors online" title={`${visitors} online now`}
+                        className="imen-visitors" style={{ position: 'fixed', zIndex: 200, width: '42px', height: '42px', borderRadius: '50%', border: '1px solid rgba(255,255,255,0.9)',
+                                 background: 'rgba(255,255,255,0.8)', backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)', boxShadow: '0 4px 20px rgba(0,0,0,0.1)', cursor: 'pointer',
+                                 display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '12px', fontWeight: 800, color: '#111827' }}>{visitors}</button>
+            );
+            return (
+                <div role="status" aria-live="polite"
+                     className="imen-visitors" style={{ position: 'fixed', zIndex: 200, display: 'flex', alignItems: 'center', gap: '12px', padding: '11px 12px 11px 16px', borderRadius: '18px',
+                              background: 'rgba(255,255,255,0.78)', backdropFilter: 'blur(20px)', WebkitBackdropFilter: 'blur(20px)', border: '1px solid rgba(255,255,255,0.95)',
+                              boxShadow: '0 8px 30px rgba(0,0,0,0.12), 0 1px 4px rgba(0,0,0,0.05)' }}>
+                    <span className="imen-live-dot" aria-hidden="true"></span>
+                    <div style={{ lineHeight: 1.25 }}>
+                        <div style={{ fontSize: '20px', fontWeight: 900, color: '#111827', letterSpacing: '-0.5px', fontVariantNumeric: 'tabular-nums' }}>{visitors}</div>
+                        <div style={{ fontSize: '10px', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.8px' }}>{visitors === 1 ? 'visitor online now' : 'visitors online now'}</div>
+                    </div>
+                    <button onClick={() => setOpen(false)} aria-label="Minimise" style={{ background: 'none', border: 'none', color: '#9ca3af', fontSize: '18px', lineHeight: 1, cursor: 'pointer', padding: '0 2px', alignSelf: 'flex-start' }}>&times;</button>
+                </div>
+            );
+        };
+
+        // Tile: people with current lab access, by category
+        const LiveStatsTile = ({ stats }) => {
+            if (!stats || !stats.groups || !stats.groups.length) return null;
+            const max = Math.max(...stats.groups.map(g => g.count), 1);
+            const colors = ['#007aff', '#5856d6', '#34c759', '#ff9500', '#0ea5e9', '#ec4899', '#a855f7', '#64748b'];
+            return (
+                <div className="md:col-span-3 text-left" style={{ background: 'rgba(255,255,255,0.7)', backdropFilter: 'blur(24px)', WebkitBackdropFilter: 'blur(24px)', border: '1px solid rgba(255,255,255,0.95)',
+                                                                 borderRadius: '24px', padding: '26px 30px', boxShadow: '0 8px 32px rgba(0,0,0,0.06), inset 0 1px 0 rgba(255,255,255,0.8)' }}>
+                    <div className="flex flex-col md:flex-row md:items-center gap-6 md:gap-10">
+                        <div style={{ minWidth: '170px' }}>
+                            <p style={{ fontSize: '10px', fontWeight: 800, letterSpacing: '2px', textTransform: 'uppercase', color: '#007aff', marginBottom: '6px' }}>Lab community</p>
+                            <p style={{ fontSize: '48px', fontWeight: 900, letterSpacing: '-2px', lineHeight: 1, color: '#111827', fontVariantNumeric: 'tabular-nums' }}>{stats.total}</p>
+                            <p style={{ fontSize: '12px', color: '#6b7280', marginTop: '6px', lineHeight: 1.4 }}>people with current lab access</p>
+                        </div>
+                        <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-3">
+                            {stats.groups.map((g, i) => (
+                                <div key={g.label}>
+                                    <div className="flex justify-between items-baseline" style={{ marginBottom: '4px' }}>
+                                        <span style={{ fontSize: '12px', fontWeight: 700, color: '#374151' }}>{g.label}</span>
+                                        <span style={{ fontSize: '13px', fontWeight: 800, color: '#111827', fontVariantNumeric: 'tabular-nums' }}>{g.count}</span>
+                                    </div>
+                                    <div style={{ height: '6px', borderRadius: '6px', background: 'rgba(0,0,0,0.06)', overflow: 'hidden' }}>
+                                        <div style={{ height: '100%', width: Math.max(4, Math.round(g.count / max * 100)) + '%', borderRadius: '6px', background: colors[i % colors.length], transition: 'width .6s ease' }} />
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                    <p style={{ fontSize: '10px', color: '#9ca3af', marginTop: '14px' }}>Each person is counted once, even with access to several labs. Updated every few minutes.</p>
+                </div>
+            );
+        };
+
+        const BentoGridLanding = ({ onSelectRole, showAdminLogin, setShowAdminLogin, adminPin, setAdminPin, verifyAdmin, live }) => (
+            <div className="min-h-screen flex flex-col items-center justify-center p-6 pb-28 relative overflow-hidden" style={{background:'linear-gradient(145deg,#eef3ff 0%,#f8f9ff 45%,#edfaf4 100%)'}}>
 
                 {/* ── Decorative gradient blobs ── */}
                 <div style={{position:'absolute',top:'-140px',left:'-100px',width:'560px',height:'560px',borderRadius:'50%',background:'radial-gradient(circle,rgba(0,122,255,0.13) 0%,transparent 70%)',filter:'blur(48px)',pointerEvents:'none',zIndex:0}}/>
                 <div style={{position:'absolute',bottom:'-120px',right:'-80px',width:'500px',height:'500px',borderRadius:'50%',background:'radial-gradient(circle,rgba(88,86,214,0.11) 0%,transparent 70%)',filter:'blur(48px)',pointerEvents:'none',zIndex:0}}/>
                 <div style={{position:'absolute',top:'55%',left:'30%',width:'360px',height:'360px',borderRadius:'50%',background:'radial-gradient(circle,rgba(52,199,89,0.09) 0%,transparent 70%)',filter:'blur(48px)',pointerEvents:'none',zIndex:0}}/>
 
+                <HexBackground />
+
                 {/* ── Header ── */}
                 <div className="text-center mb-12 animate-ios" style={{zIndex:1,width:'100%',maxWidth:'860px'}}>
+                    <div style={{marginBottom:'16px'}}><ImenLogo height={78} /></div>
                     <div style={{display:'inline-flex',alignItems:'center',gap:'8px',background:'rgba(0,122,255,0.08)',border:'1px solid rgba(0,122,255,0.18)',borderRadius:'100px',padding:'5px 18px',marginBottom:'22px'}}>
                         <span style={{width:'7px',height:'7px',borderRadius:'50%',background:'#007AFF',display:'block',boxShadow:'0 0 6px rgba(0,122,255,0.6)'}}></span>
                         <span style={{fontSize:'10px',fontWeight:'700',letterSpacing:'2.5px',textTransform:'uppercase',color:'#007AFF'}}>IMEN Lab Access System</span>
@@ -1008,6 +1190,7 @@
                     <h1 style={{fontSize:'clamp(52px,7vw,76px)',fontWeight:'900',letterSpacing:'-3px',lineHeight:'0.95',background:'linear-gradient(125deg,#0a0a0a 0%,#1a1a4e 45%,#0055D4 80%,#007AFF 100%)',WebkitBackgroundClip:'text',WebkitTextFillColor:'transparent',backgroundClip:'text',marginBottom:'14px'}}>i-Menian</h1>
                     <p style={{fontSize:'13px',color:'#8E8E93',fontWeight:'400',lineHeight:'1.6'}}>Intelligent laboratory access management system.</p>
                     <p style={{fontSize:'12px',color:'#AEAEB2',fontWeight:'400',marginTop:'4px'}}>Select your role in order to get started</p>
+                    <LiveClock />
                 </div>
 
                 {/* ── Bento Grid ── */}
@@ -1036,7 +1219,13 @@
                             Initialize <Icons.ArrowRight className="w-3 h-3"/>
                         </div>
                     </div>
+
+                    {/* ── Live numbers: people with current lab access, by category ── */}
+                    <LiveStatsTile stats={live && live.stats} />
                 </div>
+
+                {/* ── Floating visitors counter ── */}
+                <LiveVisitorsDialog visitors={live ? live.visitors : null} />
 
                 {/* ── Handbook pill ── */}
                 <a href="https://imenhub-portal.github.io/i-menian/flow" target="_blank" rel="noopener"
